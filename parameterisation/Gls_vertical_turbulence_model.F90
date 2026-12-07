@@ -493,6 +493,7 @@ subroutine gls_tke(state)
 
         real, dimension(ele_loc(kk,ele),ele_ngi(kk,ele),dim) :: dshape_kk
         real, dimension(ele_ngi(kk,ele))                     :: detwei
+        real, dimension(ele_ngi(kk,ele))                     :: net_sink
         real, dimension(ele_loc(kk,ele))                     :: rhs_addto_disip, rhs_addto_src
         type(element_type), pointer                          :: shape_kk
         integer, pointer, dimension(:)                       :: nodes_kk
@@ -501,18 +502,14 @@ subroutine gls_tke(state)
         shape_kk => ele_shape(kk, ele)
         call transform_to_physical( positions, ele, shape_kk, dshape=dshape_kk, detwei=detwei )
 
-        ! ROMS and GOTM hide the absorption term in the source if the
-        ! total is > 0. Kinda hard to do that over an element (*what* should
-        ! be > 0?). So we don't pull this trick. Doesn't seem to make a
-        ! difference to anything.
-        rhs_addto_src = shape_rhs(shape_kk, detwei * (&
-                                 (ele_val_at_quad(P,ele))) &
-                                 )
-        rhs_addto_disip = shape_rhs(shape_kk, detwei * ( &
-                                 (ele_val_at_quad(eps,ele) - &
-                                 ele_val_at_quad(B,ele)) / &
-                                 ele_val_at_quad(tke,ele)) &
-                                 )
+        ! Keep net production in the source and only sinks implicit.
+        net_sink = ele_val_at_quad(eps,ele) - ele_val_at_quad(B,ele)
+
+        rhs_addto_src = shape_rhs(shape_kk, detwei * &
+                                (ele_val_at_quad(P,ele) - min(net_sink, 0.0)))
+
+        rhs_addto_disip = shape_rhs(shape_kk, detwei * &
+                                max(net_sink, 0.0) / ele_val_at_quad(tke,ele))
 
         call addto(source, nodes_kk, rhs_addto_src)
         call addto(absorption, nodes_kk, rhs_addto_disip)
